@@ -24,7 +24,7 @@ classifiers = [
     "Topic :: Multimedia :: Video",
 ]
 dependencies = [
-    "aiohttp>=3.10,<4",
+    "aiohttp>=3.12.8,<4",
     "cryptography>=43,<51",
     "pillow>=10,<14",
     "pyyaml>=6.0,<7",

@@ -212,9 +212,13 @@ export interface DetectorInfo {
 }
 
 export interface ChannelInfo {
+  sourceKind?: "paired" | "profile" | "fallback"
   streamName?: string
   connected?: boolean
   bytesSent?: number
+  width?: number
+  height?: number
+  fps?: number
 }
 
 export interface PairedCamera {

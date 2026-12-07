@@ -31,6 +31,7 @@ aiport:
   enabled: false                    # Enable built-in virtual UP AI PORT X (0xa5f5) for ONVIF cameras
   hostname: keystone-aiport
   mgmt_port: 443                    # Protect hardcodes TCP 443 for AI Port adoption; move conflicting host services off 443 or use a dedicated LAN IP
+  onvif_streams: false              # Opt in to compatible ONVIF Medium/Low streams (never Protect UniFi restreams)
   restream_tls: false               # Pull paired UniFi cameras from Protect's RTSPS restream (TCP 7441) instead of plain RTSP (7447)
   # bind_host: ""                   # Optional dedicated IP to bind :443 (defaults to device.bind_host)
   # advertise_ip: ""                # Optional dedicated LAN IP advertised to Protect (defaults to device.advertise_ip)

@@ -392,6 +392,24 @@ Each AI Port dashboard lists only cameras paired to that instance. To view a sta
 
 Verification uses the AI Key's image-capable CLIP embedder. AI-Port-only installations and text-only embedding backends retain YOLOX detections. One batch of up to two new crops runs at a time across the service. The camera that starts a check waits up to `animal_clip_timeout_seconds` (2 s by default). Other cameras pass uncached candidates through while it is busy. Overlapping boxes on the same camera can reuse a decision for `animal_clip_cache_seconds` (8 s by default, 0 to disable). The AI Port status field `animalVerification` reports completed checks, below-margin decisions, cache hits and candidates passed without a decision.
 
+To opt in to compatible ONVIF camera substreams for Medium/Low, set `aiport.onvif_streams: true`
+(or `KEYSTONE_AIPORT_ONVIF_STREAMS=true`). This is off by default and applies to all paired
+ONVIF cameras, never UniFi cameras paired through Protect's `UiStreamControl` restream.
+High and local detection, audio, snapshots and event clocks always use the paired stream.
+Discovery runs once per pairing (up to five seconds). A reply-bearing video settings request
+validates and negotiates channel formats, including channels not yet streaming. Alternate sources
+must prepare successfully (up to six seconds) before their format is advertised or a live route
+is replaced; unused validation readers are then released. Failed preparation retains an existing
+route's format, or advertises the paired format when no validated alternative exists.
+Later one-way destination updates honor those negotiated formats rather than adopting late
+discovery. If an advertised alternate fails or cannot reopen, shared paired video is encoded to
+its negotiated size and frame rate; required audio is preserved. If that fallback also cannot
+prepare, the old route is retained or the channel stays unopened, never silently becoming High.
+Default-off settings responses remain unchanged. Alternate profiles require a declared positive frame rate and even
+dimensions of at least two pixels; unsupported profiles are rejected without guessing a format.
+Channel status always reports actual source dimensions/fps and identifies paired, profile or fallback
+without exposing source URLs. Changing the pairing's URL, audio or format resets discovery.
+
 To try camera-based timestamps for AI Port detections, set `aiport.camera_clock: ALL` in `config.yaml` or set `KEYSTONE_AIPORT_CAMERA_CLOCK=ALL`. Quote a single camera device ID in YAML to limit the experiment to that camera. If you ran the development experiment with `KEYSTONE_EXPERIMENT_CAMERA_CLOCK`, switch to `KEYSTONE_AIPORT_CAMERA_CLOCK`. Leave the setting empty to use the frame-read clock. Compatible RTSP streams supply relative timestamps, and Keystone falls back to the frame-read clock when it cannot calibrate.
 
 To show Protect names alongside MAC addresses, open **Integrations** in your console's Protect app and create an API key with read access to the paired cameras. For the standalone Compose template, set `KEYSTONE_CONTROLLER_API_KEY` in its `.env` and recreate the container. Deployments that load a `config.yaml` can also set `controller.api_key` there. Keystone refreshes the local Protect camera list every five minutes over HTTPS on TCP `443`. It pins the console's certificate on first use by default. To verify the certificate on the first connection too, set `KEYSTONE_CONTROLLER_API_FINGERPRINT` to its independently verified SHA-256 fingerprint. If your deployment loads a `config.yaml`, an explicit name in its `cameras:` section takes precedence. Cameras without a known name display their MAC address.

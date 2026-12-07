@@ -718,6 +718,18 @@ describe("cameras", () => {
     expect(driveway.detections.find((d) => d.key === "licensePlate")?.count).toBe(10)
   })
 
+  it("labels channels with the size of the source each relay carries", () => {
+    const [cam] = deriveCameras({ aiport: { enabled: true, pairedCameras: [{ deviceId: "AABBCC001122", channels: {
+      video1: { connected: true, width: 2048, height: 1152, fps: 20 },
+      video3: { connected: true, width: 640, height: 360, fps: 20, sourceKind: "fallback" },
+      video2: { connected: false },
+    } }] } })
+    expect(cam.channels.map((c) => c.fallback)).toEqual([false, false, true])
+    expect(cam.channels.map((c) => [c.name, c.resolution, c.fps])).toEqual([
+      ["video1", "2048×1152", 20], ["video2", "", 0], ["video3", "640×360", 20],
+    ])
+  })
+
   it("totals the relay", () => {
     expect(cameraTotals(cams)).toMatchObject({ count: 7, streaming: 7, bytesLabel: "7.19 GB" })
     expect(deriveCameras({ aiport: { enabled: false, pairedCameras: [{ deviceId: "x" }] } })).toEqual([])

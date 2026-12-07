@@ -2,6 +2,7 @@ import { fmtBytes, fmtInt, fmtLatency, num } from "@/lib/format"
 import type {
   AccelerationStatus,
   AiPortStatus,
+  ChannelInfo,
   DetectorInfo,
   InferenceHealth,
   FeedEvent,
@@ -1184,7 +1185,7 @@ export interface CameraView {
   resolution: string
   fps: number
   state: "live" | "partial" | "idle"
-  channels: { name: string; connected: boolean; bytes: number; stream: string }[]
+  channels: { name: string; connected: boolean; bytes: number; stream: string; resolution: string; fps: number; fallback: boolean }[]
   bytes: number
   hwaccelLabel: string | null
   detections: { key: DetectionKey; count: number }[]
@@ -1205,7 +1206,7 @@ export function deriveCameras(status: KeystoneStatus): CameraView[] {
     .map((cam) => {
       const id = str(cam.deviceId)
       const name = resolveCameraName(id, cam.name, status.cameras)
-      const channelMap = obj<Record<string, { streamName?: string; connected?: boolean; bytesSent?: number }>>(cam.channels)
+      const channelMap = obj<Record<string, ChannelInfo>>(cam.channels)
       const channels = Object.keys(channelMap)
         .sort((a, b) => Number(!a.startsWith("video")) - Number(!b.startsWith("video")) || a.localeCompare(b))
         .map((k) => ({
@@ -1213,9 +1214,14 @@ export function deriveCameras(status: KeystoneStatus): CameraView[] {
           connected: Boolean(channelMap[k]?.connected),
           bytes: num(channelMap[k]?.bytesSent),
           stream: str(channelMap[k]?.streamName) || k,
+          resolution: num(channelMap[k]?.width) && num(channelMap[k]?.height)
+            ? `${num(channelMap[k]?.width)}×${num(channelMap[k]?.height)}`
+            : "",
+          fps: num(channelMap[k]?.fps),
+          fallback: channelMap[k]?.sourceKind === "fallback",
         }))
       if (!channels.length) {
-        channels.push({ name: "relay", connected: Boolean(cam.relayRunning), bytes: num(cam.bytesSent), stream: "relay" })
+        channels.push({ name: "relay", connected: Boolean(cam.relayRunning), bytes: num(cam.bytesSent), stream: "relay", resolution: "", fps: 0, fallback: false })
       }
       const live = channels.filter((c) => c.connected).length
       const types = new Set((Array.isArray(cam.enabledTypes) ? cam.enabledTypes : []).map((t) => String(t)))

@@ -359,6 +359,7 @@ class AiPortConfig:
     # Pull paired UniFi cameras (UiStreamControl) from Protect's RTSPS restream on TCP 7441
     # instead of plain RTSP on 7447. Protect serves the same stream token on both.
     restream_tls: bool = False
+    onvif_streams: bool = False  # Opt in to compatible ONVIF Medium/Low profiles
     username: str = "ubnt"
     password: str = "ubnt"
     detector_variant: str = "yolox_m"  # "yolox_tiny" (416px) | "yolox_s"/"yolox_m"/"yolox_l" (640px)
@@ -468,6 +469,8 @@ class Config:
     def resolve_defaults(self) -> Config:
         if isinstance(self.device.enabled, str):
             self.device.enabled = _as_bool(self.device.enabled)
+        if isinstance(self.aiport.onvif_streams, str):
+            self.aiport.onvif_streams = _as_bool(self.aiport.onvif_streams)
         if isinstance(self.aiport.enabled, str):
             self.aiport.enabled = _as_bool(self.aiport.enabled)
         if not self.device.enabled and not self.aiport.enabled:
@@ -1072,6 +1075,7 @@ def load_config(
         ("AIPORT_ADVERTISE_IP", cfg.aiport, "advertise_ip", str),
         ("AIPORT_MGMT_PORT", cfg.aiport, "mgmt_port", int),
         ("AIPORT_RESTREAM_TLS", cfg.aiport, "restream_tls", _as_bool),
+        ("AIPORT_ONVIF_STREAMS", cfg.aiport, "onvif_streams", _as_bool),
         ("AIPORT_DETECTOR_VARIANT", cfg.aiport, "detector_variant", str),
         ("AIPORT_REENTRY_SECONDS", cfg.aiport, "reentry_seconds", float),
         ("AIPORT_DETECT_FPS", cfg.aiport, "detect_fps", float),

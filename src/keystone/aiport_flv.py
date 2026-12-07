@@ -355,14 +355,15 @@ class _FlvChannelSink:
     closed: bool = False
 
 
-def _local_header(tag_type: int) -> bytes:
-    return b"FLV\x01" + bytes([0x01 if tag_type == _FLV_VIDEO else 0x04]) + b"\0\0\0\x09\0\0\0\0"
+def _local_header(tag_type: int | None) -> bytes:
+    flags = 0x05 if tag_type is None else (0x01 if tag_type == _FLV_VIDEO else 0x04)
+    return b"FLV\x01" + bytes([flags]) + b"\0\0\0\x09\0\0\0\0"
 
 
 class LocalFlvSubscription:
-    """A bounded, single-track FLV input for one local decoder."""
+    """A bounded FLV input for one local decoder; tag_type=None selects both tracks."""
 
-    def __init__(self, relay: FlvStreamRelay, tag_type: int) -> None:
+    def __init__(self, relay: FlvStreamRelay, tag_type: int | None) -> None:
         self._relay = relay
         self.tag_type = tag_type
         self._queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=256)
@@ -533,9 +534,10 @@ class FlvStreamRelay:
         return bool(self._local_subscribers or self._snapshot_waiters or self._local_consumers_wanted())
 
     def subscribe_local(self, *, video: bool = True, audio: bool = False) -> LocalFlvSubscription:
-        if video == audio:
-            raise ValueError("A local FLV subscriber must select one track")
-        subscription = LocalFlvSubscription(self, _FLV_VIDEO if video else _FLV_AUDIO)
+        if not video and not audio:
+            raise ValueError("A local FLV subscriber must select at least one track")
+        tag_type = None if video and audio else (_FLV_VIDEO if video else _FLV_AUDIO)
+        subscription = LocalFlvSubscription(self, tag_type)
         if self._stopped or self.avc_incompatible:
             subscription.close(source_ended=True)
             return subscription
@@ -546,6 +548,26 @@ class FlvStreamRelay:
 
     def _bootstrap_local(self, subscription: LocalFlvSubscription) -> None:
         tag_type = subscription.tag_type
+        if tag_type is None:
+            if self._avc_sequence is None or not self._gop:
+                return
+            if self._use_audio and self._aac_sequence is None:
+                return
+            ts_ms = self._gop[0][0]
+            chunks = [
+                _local_header(None),
+                build_flv_tag(_FLV_VIDEO, self._avc_sequence, ts_ms, extended=False),
+            ]
+            if self._use_audio and self._aac_sequence is not None:
+                chunks.append(build_flv_tag(_FLV_AUDIO, self._aac_sequence, ts_ms, extended=False))
+            chunks.extend(
+                wire[:-_EXTENDED_TRAILER.size] for _, wire in self._gop
+                if wire[0] in (_FLV_VIDEO, _FLV_AUDIO)
+            )
+            subscription.camera_clock = self._camera_clock
+            subscription.initialized = True
+            subscription.push(b"".join(chunks))
+            return
         if tag_type == _FLV_VIDEO and self._avc_sequence is not None and self._gop:
             sequence = build_flv_tag(tag_type, self._avc_sequence, self._gop[0][0], extended=False)
             tags = [wire[:-_EXTENDED_TRAILER.size] for _, wire in self._gop if wire[0] == tag_type]
@@ -560,7 +582,7 @@ class FlvStreamRelay:
 
     def _publish_local(self, tag_type: int, standard_wire: bytes) -> None:
         for subscription in tuple(self._local_subscribers):
-            if subscription.tag_type != tag_type:
+            if subscription.tag_type is not None and subscription.tag_type != tag_type:
                 continue
             if subscription.initialized:
                 subscription.push(standard_wire)
@@ -1126,13 +1148,17 @@ class FlvStreamRelay:
                 self._clock_backoff = 1.0
                 self._clock_retry_at = 0.0
 
-    async def _stream_flv(self, args: list[str], *, probe_write: BinaryIO | None = None) -> None:
+    async def _stream_flv(
+        self, args: list[str], *, probe_write: BinaryIO | None = None,
+        local_subscription: LocalFlvSubscription | None = None,
+    ) -> None:
         # Dial all registered sinks concurrently while ffmpeg starts pulling RTSP
         for sink in list(self._sinks.values()):
             self._maybe_start_sink_connect(sink)
 
         proc = await asyncio.create_subprocess_exec(
             *args,
+            stdin=asyncio.subprocess.PIPE if local_subscription is not None else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             **({"pass_fds": (probe_write.fileno(),)} if probe_write is not None else {}),
@@ -1142,6 +1168,10 @@ class FlvStreamRelay:
             probe_write.close()
         assert proc.stdout is not None
         stderr_task = asyncio.create_task(self._drain_stderr(proc))
+        feed_task = None
+        if local_subscription is not None:
+            assert proc.stdin is not None
+            feed_task = asyncio.create_task(local_subscription.feed(proc.stdin))
         try:
             # Read 9-byte FLV header + 4-byte PreviousTagSize0; set Protect extendedFormat bit (0x02)
             header_timeout = (
@@ -1349,6 +1379,12 @@ class FlvStreamRelay:
 
                 self.running = any_active and bool(self._sinks)
         finally:
+            if local_subscription is not None:
+                local_subscription.close()
+            if feed_task is not None:
+                feed_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await feed_task
             await terminate_process(proc)
             self._proc = None
             if self._stopped:
